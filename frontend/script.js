@@ -1,121 +1,161 @@
-// ===== 1. API KEY =====
-let API_KEY = localStorage.getItem('jarvis_key');
-if(!API_KEY){
-  API_KEY = prompt('Enter your Gemini API Key:');
-  if(API_KEY) localStorage.setItem('jarvis_key', API_KEY);
-}
+// ===== 1. API KEY & SMART MODELS ===== 
+let API_KEY = localStorage.getItem('jarvis_key'); 
+if(!API_KEY){ 
+  API_KEY = prompt('Enter your Gemini API Key:'); 
+  if(API_KEY) localStorage.setItem('jarvis_key', API_KEY); 
+} 
+const MODELS = ["gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-flash-latest"]; 
 
-// ===== 2. MODELS (fail ayithe next try) =====
-const MODELS = ["gemini-3.6-flash", "gemini-flash-latest"];
+// ===== 2. MEMORY SYSTEM ===== 
+let MEMORY = JSON.parse(localStorage.getItem('jarvis_memory') || '[]'); 
+function saveMemory(){ 
+  localStorage.setItem('jarvis_memory', JSON.stringify(MEMORY)); 
+} 
+const chat=document.getElementById('chat'); 
+const input=document.getElementById('msg'); 
+const micBtn=document.getElementById('mic-btn'); 
+const clearBtn=document.getElementById('clear-btn'); 
+const camBtn=document.getElementById('cam-btn'); 
+const imgInput=document.getElementById('img-input'); 
+MEMORY.forEach(m=> add((m.role==='user'?'YOU: ':'J.A.R.V.I.S: ')+m.text, m.role==='user'?'user':'ai')); 
 
-const chat = document.getElementById('chat');
-const input = document.getElementById('msg');
-const micBtn = document.getElementById('mic-btn');
+// ===== 3. GEMINI BRAIN (MEMORY INTEGRATED) ===== 
+async function callGemini(p){ 
+  const contents = MEMORY.slice(-12).map(m=>({role:m.role, parts:[{text:m.text}]})); 
+  contents.push({role:'user', parts:[{text:p}]}); 
+  let lastErr; 
+  for(const m of MODELS){ 
+    try{ 
+      const res=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+m+":generateContent?key="+API_KEY, {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({contents:contents})
+      }); 
+      const data=await res.json(); 
+      if(data.error){ 
+        lastErr=new Error(data.error.message); 
+        if(/high demand|temporar|quota|rate|unavailable|deprecated/i.test(data.error.message)) continue; 
+        throw lastErr; 
+      } 
+      return data.candidates[0].content.parts[0].text; 
+    }catch(e){ lastErr=e; } 
+  } 
+  throw lastErr; 
+} 
 
-// ===== 3. CONVERSATION HISTORY =====
-const history = [];
+async function askGemini(p){ 
+  add('J.A.R.V.I.S: Thinking...','ai'); 
+  try{ 
+    const reply=await callGemini(p); 
+    MEMORY.push({role:'user',text:p}); 
+    MEMORY.push({role:'model',text:reply}); 
+    saveMemory(); 
+    chat.lastChild.innerText='J.A.R.V.I.S: '+reply; 
+    speak(reply); 
+  }catch(e){ 
+    chat.lastChild.innerText='J.A.R.V.I.S: ERROR - '+e.message; 
+  } 
+} 
 
-// ===== 4. GEMINI BRAIN =====
-async function callGemini(){
-  let lastErr;
-  for(const m of MODELS){
-    try{
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${API_KEY}`,
-        {
-          method: "POST",
-          headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({contents: history})
-        }
-      );
-      const data = await res.json();
+// ===== 4. VISION ENGINE (EYES) ===== 
+if(camBtn && imgInput){ 
+  camBtn.onclick=()=>imgInput.click(); 
+  imgInput.onchange=()=>{ 
+    const file=imgInput.files[0]; 
+    if(!file)return; 
+    const reader=new FileReader(); 
+    reader.onload=()=>{ 
+      const base64=reader.result.split(',')[1]; 
+      const q=input.value.trim()||'What do you see? Describe briefly.'; 
+      add('YOU: [IMAGE] '+q,'user'); 
+      input.value=''; 
+      askVision(base64,file.type,q); 
+    }; 
+    reader.readAsDataURL(file); 
+  }; 
+} 
 
-      if(data.error){
-        lastErr = new Error(data.error.message);
-        if(/high demand|temporary|quota|rate|unavailable|no longer available|deprecated/i.test(data.error.message)) continue;
-        throw lastErr;
-      }
+async function askVision(base64,mime,q){ 
+  add('J.A.R.V.I.S: Analyzing image...','ai'); 
+  let lastErr; 
+  for(const m of MODELS){ 
+    try{ 
+      const res=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+m+":generateContent?key="+API_KEY, {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({contents:[{parts:[{text:q},{inline_data:{mime_type:mime,data:base64}}]}]})
+      }); 
+      const data=await res.json(); 
+      if(data.error){ 
+        lastErr=new Error(data.error.message); 
+        if(/high demand|temporar|quota|rate|unavailable|deprecated/i.test(data.error.message)) continue; 
+        throw lastErr; 
+      } 
+      const reply=data.candidates[0].content.parts[0].text; 
+      chat.lastChild.innerText='J.A.R.V.I.S: '+reply; 
+      speak(reply); 
+      return; 
+    }catch(e){ lastErr=e; } 
+  } 
+  chat.lastChild.innerText='J.A.R.V.I.S: ERROR - '+lastErr.message; 
+} 
 
-      const cand = data.candidates?.[0];
-      if(!cand?.content) throw new Error(data.promptFeedback?.blockReason || 'No response');
-      return cand.content.parts.map(p => p.text).join('');
-    }catch(e){
-      lastErr = e;
-    }
-  }
-  throw lastErr;
-}
-
-async function askGemini(p){
-  history.push({role: 'user', parts: [{text: p}]});
-  const placeholder = add('J.A.R.V.I.S: Thinking...', 'ai');
-  try{
-    const reply = await callGemini();
-    history.push({role: 'model', parts: [{text: reply}]});
-    placeholder.innerText = 'J.A.R.V.I.S: ' + reply;
-    speak(reply);
-  }catch(e){
-    history.pop(); // failed question ni history nundi teeseyyi
-    placeholder.innerText = 'J.A.R.V.I.S: ERROR - ' + e.message;
-  }
-}
-
-// ===== 5. SPEECH RECOGNITION =====
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-const rec = new SR();
-rec.lang = 'en-US'; // Telugu kosam 'te-IN'
-let listening = false;
-
-rec.onresult = (e) => {
-  const t = e.results[0][0].transcript;
-  add('YOU: ' + t, 'user');
-  askGemini(t);
-};
-rec.onend = () => {
-  listening = false;
-  micBtn.innerText = '🎤';
-};
-micBtn.onclick = () => {
-  if(listening) return;
-  try{
+// ===== 5. VOICE & UTILS ===== 
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition; 
+if(SR && micBtn){ 
+  const rec=new SR(); 
+  rec.lang='en-US'; 
+  rec.onresult=(e)=>{
+    const t=e.results[0][0].transcript;
+    add('YOU: '+t,'user');
+    askGemini(t);
+  }; 
+  micBtn.onclick=()=>{
     rec.start();
-    listening = true;
-    micBtn.innerText = 'LISTENING...';
-  }catch(e){
-    console.error(e);
-  }
-};
+    micBtn.innerText='LISTENING...';
+  }; 
+  rec.onend=()=>{
+    micBtn.innerText='🎙️';
+  }; 
+} 
 
-// ===== 6. TEXT-TO-SPEECH =====
-let voices = [];
-function loadVoices(){ voices = speechSynthesis.getVoices(); }
-loadVoices();
-speechSynthesis.onvoiceschanged = loadVoices;
+let voices=[]; 
+function loadVoices(){ 
+  voices=speechSynthesis.getVoices(); 
+} 
+loadVoices(); 
+speechSynthesis.onvoiceschanged=loadVoices; 
 
-function speak(t){
-  speechSynthesis.cancel(); // ippude matladuthunte aapi new reply matladuthundi
-  const u = new SpeechSynthesisUtterance(t);
-  u.rate = 1.05;
-  u.pitch = 0.85;
-  const v = voices.find(v => v.lang.startsWith('en'));
-  if(v) u.voice = v;
-  speechSynthesis.speak(u);
-}
+function speak(t){ 
+  const u=new SpeechSynthesisUtterance(t); 
+  u.rate=1.05; 
+  u.pitch=0.85; 
+  const v=voices.find(v=>v.lang.startsWith('en')); 
+  if(v) u.voice=v; 
+  speechSynthesis.speak(u); 
+} 
 
-// ===== 7. TEXT SEND BUTTON =====
-document.getElementById('send').onclick = () => {
-  const t = input.value.trim();
-  if(!t) return;
-  add('YOU: ' + t, 'user');
-  input.value = '';
-  askGemini(t);
-};
+document.getElementById('send').onclick=()=>{ 
+  const t=input.value.trim(); 
+  if(!t)return; 
+  add('YOU: '+t,'user'); 
+  input.value=''; 
+  askGemini(t); 
+}; 
 
-function add(t, w){
-  const d = document.createElement('div');
-  d.className = 'msg ' + w;
-  d.innerText = t;
+if(clearBtn){ 
+  clearBtn.onclick=()=>{ 
+    MEMORY=[]; 
+    saveMemory(); 
+    chat.innerHTML=''; 
+    add('SYSTEM: Memory cleared.','ai'); 
+  }; 
+} 
+
+function add(t,w){
+  const d=document.createElement('div');
+  d.className='msg '+w;
+  d.innerText=t;
   chat.appendChild(d);
-  chat.scrollTop = chat.scrollHeight;
-  return d; // placeholder update cheyyadaniki element ni return chestundi
+  chat.scrollTop=chat.scrollHeight;
 }
