@@ -105,27 +105,14 @@ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 if(SR && micBtn){ 
   const rec=new SR(); 
   rec.lang='en-US'; 
-  rec.onresult=(e)=>{
-    const t=e.results[0][0].transcript;
-    add('YOU: '+t,'user');
-    askGemini(t);
-  }; 
-  micBtn.onclick=()=>{
-    rec.start();
-    micBtn.innerText='LISTENING...';
-  }; 
-  rec.onend=()=>{
-    micBtn.innerText='🎙️';
-  }; 
+  rec.onresult=(e)=>{const t=e.results[0][0].transcript;add('YOU: '+t,'user');askGemini(t);}; 
+  micBtn.onclick=()=>{rec.start();micBtn.innerText='LISTENING...';}; 
+  rec.onend=()=>{micBtn.innerText='🎤';}; 
 } 
-
 let voices=[]; 
-function loadVoices(){ 
-  voices=speechSynthesis.getVoices(); 
-} 
+function loadVoices(){ voices=speechSynthesis.getVoices(); } 
 loadVoices(); 
 speechSynthesis.onvoiceschanged=loadVoices; 
-
 function speak(t){ 
   const u=new SpeechSynthesisUtterance(t); 
   u.rate=1.05; 
@@ -134,7 +121,6 @@ function speak(t){
   if(v) u.voice=v; 
   speechSynthesis.speak(u); 
 } 
-
 document.getElementById('send').onclick=()=>{ 
   const t=input.value.trim(); 
   if(!t)return; 
@@ -142,20 +128,13 @@ document.getElementById('send').onclick=()=>{
   input.value=''; 
   askGemini(t); 
 }; 
-
 if(clearBtn){ 
-  clearBtn.onclick=()=>{ 
-    MEMORY=[]; 
-    saveMemory(); 
-    chat.innerHTML=''; 
-    add('SYSTEM: Memory cleared.','ai'); 
-  }; 
+  clearBtn.onclick=()=>{ MEMORY=[]; saveMemory(); chat.innerHTML=''; add('SYSTEM: Memory cleared.','ai'); }; 
 } 
-
 function add(t,w){
   const d=document.createElement('div');
   d.className='msg '+w;
   d.innerText=t;
   chat.appendChild(d);
   chat.scrollTop=chat.scrollHeight;
-}
+            }
